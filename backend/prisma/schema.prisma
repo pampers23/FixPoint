@@ -5,9 +5,155 @@
 
 generator client {
   provider = "prisma-client"
-  output   = "../generated/prisma"
+  output   = "../src/generated/prisma"
 }
 
 datasource db {
   provider = "postgresql"
+}
+
+enum UserRole {
+  ADMIN
+  MAINTENANCE_PERSONNEL
+}
+
+enum RequestStatus {
+  SUBMITTED
+  ACKNOWLEDGED
+  IN_PROGRESS
+  RESOLVED
+  CANCELLED
+}
+
+enum RequestPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum SmsStatus {
+  QUEUED
+  PROCESSING
+  SENT
+  DELIVERED
+  FAILED
+}
+
+model User {
+  id           String   @id @default(uuid())
+  firstName    String
+  lastName     String
+  email        String   @unique
+  phone        String?
+  passwordHash String
+  role         UserRole @default(MAINTENANCE_PERSONNEL)
+  isActive     Boolean  @default(true)
+
+  floorAssignments FloorAssignment[]
+  assignedRequests MaintenanceRequest[] @relation("AssignedRequests")
+  notifications    RequestNotification[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Floor {
+  id           String @id @default(uuid())
+  buildingName String
+  floorName    String
+  floorCode    String @unique
+
+  qrCodes     QRCode[]
+  assignments FloorAssignment[]
+  requests    MaintenanceRequest[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model QRCode {
+  id        String  @id @default(uuid())
+  tokenHash String  @unique
+  isActive  Boolean @default(true)
+
+  floorId String
+  floor   Floor @relation(fields: [floorId], references: [id], onDelete: Restrict)
+
+  requests MaintenanceRequest[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model FloorAssignment {
+  id      String @id @default(uuid())
+  userId  String
+  floorId String
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  floor Floor @relation(fields: [floorId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([userId, floorId])
+  @@index([floorId])
+}
+
+model MaintenanceRequest {
+  id            String @id @default(uuid())
+  reporterName  String
+  reporterPhone String
+  description   String
+  category      String?
+
+  status   RequestStatus   @default(SUBMITTED)
+  priority RequestPriority @default(NORMAL)
+
+  floorId String
+  floor   Floor @relation(fields: [floorId], references: [id], onDelete: Restrict)
+
+  qrCodeId String?
+  qrCode   QRCode? @relation(fields: [qrCodeId], references: [id], onDelete: SetNull)
+
+  assignedToId String?
+  assignedTo   User? @relation("AssignedRequests", fields: [assignedToId], references: [id], onDelete: SetNull)
+
+  notifications RequestNotification[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([floorId, status])
+  @@index([assignedToId])
+}
+
+model RequestNotification {
+  id        String    @id @default(uuid())
+  status    SmsStatus @default(QUEUED)
+
+  requestId   String
+  recipientId String
+
+  request   MaintenanceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  recipient User               @relation(fields: [recipientId], references: [id], onDelete: Restrict)
+
+  // Snapshot of the phone number used for this notification.
+  recipientPhone String
+  message         String
+
+  attemptCount      Int       @default(0)
+  nextAttemptAt     DateTime  @default(now())
+  lastAttemptAt     DateTime?
+  sentAt            DateTime?
+  deliveredAt       DateTime?
+  providerMessageId String?
+  errorMessage      String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([requestId, recipientId])
+  @@index([status, nextAttemptAt])
+  @@index([recipientId, status])
 }
